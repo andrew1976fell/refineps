@@ -33,12 +33,18 @@
 
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
 
 #define TAG "REFINE"
 
 // ---------------------------------------------------------------------------
 // Response helpers
 // ---------------------------------------------------------------------------
+
+// Duty is stored as float; round to 2 decimals so the JSON shows 12.3, not 12.3000001907.
+static double pct_json(float pct) {
+    return round((double)pct * 100.0) / 100.0;
+}
 
 static void send_error(const char *msg) {
     cJSON *r = cJSON_CreateObject();
@@ -52,8 +58,8 @@ static void send_channel_state(int ch_idx) {
     cJSON *r = cJSON_CreateObject();
     cJSON_AddStringToObject(r, "magic",        "refine");
     cJSON_AddNumberToObject(r, "ch",           s->ch);
-    cJSON_AddNumberToObject(r, "duty_a",       s->duty_a);
-    cJSON_AddNumberToObject(r, "duty_b",       s->duty_b);
+    cJSON_AddNumberToObject(r, "duty_a",       pct_json(s->duty_a));
+    cJSON_AddNumberToObject(r, "duty_b",       pct_json(s->duty_b));
     cJSON_AddNumberToObject(r, "freq_carrier", s->freq_carrier);
     cJSON_AddNumberToObject(r, "freq_switch",  s->freq_switch);
     bt_serial_write_json(r);
@@ -68,8 +74,8 @@ static void send_full_status(void) {
         channel_state_t *s  = pwm_get_state(i);
         cJSON           *ch = cJSON_CreateObject();
         cJSON_AddNumberToObject(ch, "ch",           s->ch);
-        cJSON_AddNumberToObject(ch, "duty_a",       s->duty_a);
-        cJSON_AddNumberToObject(ch, "duty_b",       s->duty_b);
+        cJSON_AddNumberToObject(ch, "duty_a",       pct_json(s->duty_a));
+        cJSON_AddNumberToObject(ch, "duty_b",       pct_json(s->duty_b));
         cJSON_AddNumberToObject(ch, "freq_carrier", s->freq_carrier);
         cJSON_AddNumberToObject(ch, "freq_switch",  s->freq_switch);
         cJSON_AddBoolToObject  (ch, "running",      s->running);
@@ -94,16 +100,16 @@ static void handle_set(cJSON *root) {
 
     // Missing fields default to current channel values
     channel_state_t *s = pwm_get_state(ch_idx);
-    int duty_a       = s->duty_a;
-    int duty_b       = s->duty_b;
+    float duty_a     = s->duty_a;
+    float duty_b     = s->duty_b;
     int freq_carrier = s->freq_carrier;
     int freq_switch  = s->freq_switch;
 
     cJSON *da = cJSON_GetObjectItemCaseSensitive(root, "duty_a");
-    if (cJSON_IsNumber(da)) duty_a = (int)da->valuedouble;
+    if (cJSON_IsNumber(da)) duty_a = (float)da->valuedouble;
 
     cJSON *db = cJSON_GetObjectItemCaseSensitive(root, "duty_b");
-    if (cJSON_IsNumber(db)) duty_b = (int)db->valuedouble;
+    if (cJSON_IsNumber(db)) duty_b = (float)db->valuedouble;
 
     cJSON *fc = cJSON_GetObjectItemCaseSensitive(root, "freq_carrier");
     if (cJSON_IsNumber(fc)) freq_carrier = (int)fc->valuedouble;
@@ -111,11 +117,13 @@ static void handle_set(cJSON *root) {
     cJSON *fs = cJSON_GetObjectItemCaseSensitive(root, "freq_switch");
     if (cJSON_IsNumber(fs)) freq_switch = (int)fs->valuedouble;
 
-    // Validate
-    if (duty_a < 0 || duty_a > 100 || duty_b < 0 || duty_b > 100) {
+    // Validate (written so a NaN fails too), then quantise to 0.1 %
+    if (!(duty_a >= 0.0f && duty_a <= 100.0f && duty_b >= 0.0f && duty_b <= 100.0f)) {
         send_error("bad duty");
         return;
     }
+    duty_a = roundf(duty_a * 10.0f) / 10.0f;
+    duty_b = roundf(duty_b * 10.0f) / 10.0f;
     if (freq_carrier < 1000 || freq_carrier > 200000) {
         send_error("bad freq");
         return;
@@ -128,8 +136,8 @@ static void handle_set(cJSON *root) {
     pwm_set_channel(ch_idx, duty_a, duty_b, freq_carrier, freq_switch);
     send_channel_state(ch_idx);
 
-    ESP_LOGI(TAG, "set ch%d: duty_a=%d duty_b=%d fc=%d fs=%d",
-             ch, duty_a, duty_b, freq_carrier, freq_switch);
+    ESP_LOGI(TAG, "set ch%d: duty_a=%.1f duty_b=%.1f fc=%d fs=%d (%d-bit)",
+             ch, (double)duty_a, (double)duty_b, freq_carrier, freq_switch, s->duty_bits);
 }
 
 static void handle_off(cJSON *root) {

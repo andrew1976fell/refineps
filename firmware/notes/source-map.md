@@ -34,7 +34,7 @@ The full command and response format is in [refine_schema_v1.1.md](../refine_sch
 | `main/pwm.c` | Configures ESP32 LEDC peripheral, sets duty cycles, handles dual-phase switching |
 | `main/pwm.h` | Public API — `pwm_set_channel(ch, duty_a, duty_b, freq_carrier, freq_switch)` |
 
-PWM is 8-bit resolution (0–255) at 100 kHz — do not change to 10-bit. See bug #2 in [CLAUDE.md](../CLAUDE.md).
+PWM duty resolution is derived from the carrier frequency (12-bit at the 1 kHz default; 9-bit at 100 kHz). Duty is a float percent with one decimal place. See bug #2 in [CLAUDE.md](../CLAUDE.md) and `main/pwm_math.h`.
 
 ## Telemetry
 

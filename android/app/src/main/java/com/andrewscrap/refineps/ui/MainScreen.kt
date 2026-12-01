@@ -6,7 +6,8 @@
  *   ConnectionButton — "Scan & Connect" / spinner+Cancel / "Disconnect"
  *                      depending on ConnectionState
  *   ChannelControls  — CH1 duty_a (Power %) and duty_b (Pulse low %) sliders
- *                      plus Send button; disabled when not CONNECTED
+ *                      (0.1 % resolution; -0.1 / +0.1 buttons for exact steps on
+ *                      Power) plus Send button; disabled when not CONNECTED
  *   TelemetryCard    — displays last received telemetry JSON (pretty-printed)
  *   LogWindow        — scrolling log of last 20 BLE events, auto-scrolls to bottom
  *
@@ -49,8 +50,9 @@ fun MainScreen(
     uiState: UiState,
     onScanClick: () -> Unit,
     onDisconnectClick: () -> Unit,
-    onDutyAChange: (Int) -> Unit,
-    onDutyBChange: (Int) -> Unit,
+    onDutyAChange: (Double) -> Unit,
+    onDutyANudge: (Double) -> Unit,
+    onDutyBChange: (Double) -> Unit,
     onFineToggle: (Boolean) -> Unit,
     onSendClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -89,6 +91,7 @@ fun MainScreen(
                 sliderMax = uiState.sliderMax,
                 enabled = uiState.connectionState == ConnectionState.CONNECTED,
                 onDutyAChange = onDutyAChange,
+                onDutyANudge = onDutyANudge,
                 onDutyBChange = onDutyBChange,
                 onFineToggle = onFineToggle,
                 onSendClick = onSendClick
@@ -102,6 +105,9 @@ fun MainScreen(
         }
     }
 }
+
+/** One decimal place, always with a dot (never a locale comma). */
+private fun fmt1(v: Double): String = String.format(java.util.Locale.US, "%.1f", v)
 
 @Composable
 private fun StatusChip(connectionState: ConnectionState, deviceName: String?) {
@@ -167,14 +173,15 @@ private fun ConnectionButton(
 
 @Composable
 private fun ChannelControls(
-    dutyA: Int,
-    dutyB: Int,
+    dutyA: Double,
+    dutyB: Double,
     fineMode: Boolean,
-    sliderMin: Int,
-    sliderMax: Int,
+    sliderMin: Double,
+    sliderMax: Double,
     enabled: Boolean,
-    onDutyAChange: (Int) -> Unit,
-    onDutyBChange: (Int) -> Unit,
+    onDutyAChange: (Double) -> Unit,
+    onDutyANudge: (Double) -> Unit,
+    onDutyBChange: (Double) -> Unit,
     onFineToggle: (Boolean) -> Unit,
     onSendClick: () -> Unit
 ) {
@@ -198,9 +205,9 @@ private fun ChannelControls(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val powerLabel = if (fineMode) {
-                        "Power: $dutyA% (fine $sliderMin-$sliderMax%)"
+                        "Power: ${fmt1(dutyA)}% (fine ${fmt1(sliderMin)}-${fmt1(sliderMax)}%)"
                     } else {
-                        "Power: $dutyA%"
+                        "Power: ${fmt1(dutyA)}%"
                     }
                     Text(powerLabel)
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -214,10 +221,26 @@ private fun ChannelControls(
                 }
                 Slider(
                     value = dutyA.toFloat().coerceIn(sliderMin.toFloat(), sliderMax.toFloat()),
-                    onValueChange = { onDutyAChange(it.toInt()) },
+                    onValueChange = { onDutyAChange(it.toDouble()) },
                     valueRange = sliderMin.toFloat()..sliderMax.toFloat(),
                     enabled = enabled
                 )
+                // Exact 0.1 % steps for light loads, where a finger on the slider is too coarse
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onDutyANudge(-0.1) },
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("-0.1") }
+                    OutlinedButton(
+                        onClick = { onDutyANudge(0.1) },
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("+0.1") }
+                }
             }
 
             // Pulse low % slider
@@ -227,11 +250,11 @@ private fun ChannelControls(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text("Pulse low %")
-                    Text("$dutyB%")
+                    Text("${fmt1(dutyB)}%")
                 }
                 Slider(
                     value = dutyB.toFloat(),
-                    onValueChange = { onDutyBChange(it.toInt()) },
+                    onValueChange = { onDutyBChange(it.toDouble()) },
                     valueRange = 0f..100f,
                     enabled = enabled
                 )

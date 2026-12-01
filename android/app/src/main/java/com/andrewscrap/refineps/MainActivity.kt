@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
                         onScanClick = { checkPermissionsAndScan() },
                         onDisconnectClick = { viewModel.disconnect() },
                         onDutyAChange = { viewModel.setDutyA(it) },
+                        onDutyANudge = { viewModel.nudgeDutyA(it) },
                         onDutyBChange = { viewModel.setDutyB(it) },
                         onFineToggle = { viewModel.setFineMode(it) },
                         onSendClick = { viewModel.sendCommand() }

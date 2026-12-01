@@ -8,8 +8,12 @@
  * duty_a == duty_b or freq_switch == 0 gives simple single-level PWM.
  *
  * Key invariants:
- *   - Resolution is 8-bit (LEDC_TIMER_8_BIT, 0–255). Do NOT change to 10-bit —
- *     100 kHz at 10-bit crashes ledc_timer_config (see CLAUDE.md bug #2)
+ *   - LEDC duty resolution is derived from the carrier frequency (pwm_math.h):
+ *     12-bit at the 1 kHz default, 9-bit at 100 kHz, 8-bit at 200 kHz. Never
+ *     ask for more bits than the carrier allows - 100 kHz at 10-bit crashes
+ *     ledc_timer_config (see CLAUDE.md bug #2)
+ *   - Duty is a float percent with one decimal place of resolution; it is
+ *     converted to LEDC counts by pwm_percent_to_counts()
  *   - ch_idx is 0-based internally; protocol "ch" field is 1-based
  *   - ISR (switch_timer_cb) uses IRAM_ATTR and direct register access —
  *     must not call any flash-cached functions
@@ -23,6 +27,7 @@
  *   firmware/CLAUDE.md              — PWM bug history
  */
 #include "pwm.h"
+#include "pwm_math.h"
 
 #include "driver/ledc.h"
 #include "driver/gptimer.h"
@@ -69,10 +74,6 @@ static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-static inline uint32_t percent_to_ledc(int pct) {
-    return (uint32_t)(((uint32_t)pct * LEDC_MAX_DUTY) / 100);
-}
 
 /*
  * ISR-safe LEDC duty write.
@@ -124,9 +125,11 @@ static bool IRAM_ATTR switch_timer_cb(gptimer_handle_t timer,
 // ---------------------------------------------------------------------------
 
 static void configure_ledc_timer(int ch_idx, int freq_carrier) {
+    int bits = pwm_bits_for_carrier(freq_carrier);
+    s_ch[ch_idx].duty_bits = bits;
     ledc_timer_config_t tcfg = {
         .speed_mode       = LEDC_HIGH_SPEED_MODE,
-        .duty_resolution  = LEDC_TIMER_8_BIT,
+        .duty_resolution  = (ledc_timer_bit_t)bits,   // LEDC_TIMER_n_BIT enum values equal n
         .timer_num        = CH_TIMER[ch_idx],
         .freq_hz          = (uint32_t)freq_carrier,
         .clk_cfg          = LEDC_AUTO_CLK,
@@ -154,8 +157,8 @@ static void configure_ledc_channel(int ch_idx) {
 void pwm_init(void) {
     for (int i = 0; i < NUM_CHANNELS; i++) {
         s_ch[i].ch           = i + 1;
-        s_ch[i].duty_a       = 0;
-        s_ch[i].duty_b       = 0;
+        s_ch[i].duty_a       = 0.0f;
+        s_ch[i].duty_b       = 0.0f;
         s_ch[i].freq_carrier = DEFAULT_FREQ_CARRIER;
         s_ch[i].freq_switch  = DEFAULT_FREQ_SWITCH;
         s_ch[i].running      = false;
@@ -189,28 +192,34 @@ void pwm_init(void) {
     ESP_ERROR_CHECK(gptimer_enable(s_switch_timer));
     ESP_ERROR_CHECK(gptimer_start(s_switch_timer));
 
-    ESP_LOGI(TAG, "PWM init: 3 channels, %d Hz carrier, 8-bit resolution, switch=%d Hz (0=single-level)",
-             DEFAULT_FREQ_CARRIER, DEFAULT_FREQ_SWITCH);
+    ESP_LOGI(TAG, "PWM init: 3 channels, %d Hz carrier, %d-bit resolution, switch=%d Hz (0=single-level)",
+             DEFAULT_FREQ_CARRIER, s_ch[0].duty_bits, DEFAULT_FREQ_SWITCH);
 }
 
-void pwm_set_channel(int ch_idx, int duty_a, int duty_b,
+void pwm_set_channel(int ch_idx, float duty_a, float duty_b,
                      int freq_carrier, int freq_switch) {
     if (ch_idx < 0 || ch_idx >= NUM_CHANNELS) return;
 
-    // Reconfigure LEDC timer only if carrier frequency changed
+    // Reconfigure LEDC timer only if carrier frequency changed. The resolution
+    // may change with it, so clear the cached counts first - the switch ISR
+    // must never write counts sized for the old resolution.
     if (freq_carrier != s_ch[ch_idx].freq_carrier) {
+        portENTER_CRITICAL(&s_mux);
+        s_ch[ch_idx].ledc_duty_a = 0;
+        s_ch[ch_idx].ledc_duty_b = 0;
+        portEXIT_CRITICAL(&s_mux);
         configure_ledc_timer(ch_idx, freq_carrier);
     }
 
-    uint32_t la = percent_to_ledc(duty_a);
-    uint32_t lb = percent_to_ledc(duty_b);
+    uint32_t la = pwm_percent_to_counts(duty_a, s_ch[ch_idx].duty_bits);
+    uint32_t lb = pwm_percent_to_counts(duty_b, s_ch[ch_idx].duty_bits);
 
     portENTER_CRITICAL(&s_mux);
     s_ch[ch_idx].duty_a       = duty_a;
     s_ch[ch_idx].duty_b       = duty_b;
     s_ch[ch_idx].freq_carrier = freq_carrier;
     s_ch[ch_idx].freq_switch  = freq_switch;
-    s_ch[ch_idx].running      = (duty_a > 0 || duty_b > 0);
+    s_ch[ch_idx].running      = (la > 0 || lb > 0);
     s_ch[ch_idx].ledc_duty_a  = la;
     s_ch[ch_idx].ledc_duty_b  = lb;
     s_ch[ch_idx].phase        = false;  // restart at phase A
@@ -224,8 +233,8 @@ void pwm_off_channel(int ch_idx) {
     if (ch_idx < 0 || ch_idx >= NUM_CHANNELS) return;
 
     portENTER_CRITICAL(&s_mux);
-    s_ch[ch_idx].duty_a      = 0;
-    s_ch[ch_idx].duty_b      = 0;
+    s_ch[ch_idx].duty_a      = 0.0f;
+    s_ch[ch_idx].duty_b      = 0.0f;
     s_ch[ch_idx].freq_switch = 0;
     s_ch[ch_idx].running     = false;
     s_ch[ch_idx].ledc_duty_a = 0;

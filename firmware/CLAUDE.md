@@ -71,9 +71,11 @@ python3 -m esptool --chip esp32 --port /dev/ttyUSB0 --baud 115200 --no-stub \
 - **Symptom:** Crash at `pwm.c:96` on first call to `ledc_timer_config`
 - **Cause:** 100 kHz carrier at 10-bit resolution (1023 steps) is not achievable on ESP32 —
   the hardware cannot divide the clock finely enough.
-- **Fix:** Reduced to **8-bit resolution (255 steps) at 100 kHz**.
-  All duty cycle calculations updated to use 0–255 range.
-- **Rule:** On ESP32, 100 kHz PWM requires 8-bit resolution. Use the formula:
+- **Fix:** Resolution is now derived from the carrier frequency (`pwm_bits_for_carrier()` in
+  `main/pwm_math.h`): 12-bit at the 1 kHz default, 9-bit at 100 kHz, 8-bit at 200 kHz.
+  (Originally a fixed 8-bit; changed so light loads get 0.1 % duty steps.)
+- **Rule:** Never request more bits than the carrier allows (`APB_clk / (freq * 2^bits) >= 1`;
+  100 kHz at 10-bit does not fit). Use the formula:
   `max_duty = (1 << resolution_bits) - 1`
 
 ### 3. BLE JSON fragmentation

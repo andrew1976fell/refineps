@@ -17,7 +17,8 @@
 ## PWM architecture
 
 - Carrier frequency: 100 kHz
-- Resolution: **8-bit (0–255)** — do not change, see [CLAUDE.md](../CLAUDE.md) bug #2
+- Resolution: derived from the carrier (12-bit at the 1 kHz default = 0.024 % per step; 9-bit at 100 kHz) — never request more bits than the carrier allows, see [CLAUDE.md](../CLAUDE.md) bug #2
+- Duty is set and reported in percent with **one decimal place** (0.1 % steps)
 - Two independent phases per channel (duty_a and duty_b)
 - Phase switching frequency configurable per channel (default 1 kHz, 0 = duty_a only)
 - Implemented via ESP32 LEDC peripheral — no external filter components needed
@@ -37,7 +38,7 @@ ADC sensing is the next major firmware task after GPIO verification.
 - [ ] GPIO 25: probe with meter while `hw_test.py` runs — confirm PWM voltage levels at each duty cycle step
 - [ ] GPIO 26: same
 - [ ] GPIO 27: same
-- [ ] Confirm 8-bit duty cycle maps correctly to expected voltage (e.g. duty 128 ≈ 50% of supply)
+- [ ] Confirm duty cycle maps correctly to expected voltage (e.g. duty 50.0 ≈ 50% of supply), and that 0.1 % steps are visible at light load
 - [ ] Wire cell_v ADC input and implement real reading in `telemetry.c`
 - [ ] Wire cell_a ADC input and implement real reading in `telemetry.c`
 

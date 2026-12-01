@@ -8,8 +8,8 @@
  * UiState fields:
  *   connectionState  — DISCONNECTED / SCANNING / CONNECTING / CONNECTED
  *   deviceName       — name of the connected device ("RefinePS")
- *   dutyA            — high-phase duty cycle (0–100%), bound to slider
- *   dutyB            — low-phase duty cycle (0–100%), bound to slider
+ *   dutyA            — high-phase duty cycle (0.0–100.0%, 0.1 steps), bound to slider
+ *   dutyB            — low-phase duty cycle (0.0–100.0%, 0.1 steps), bound to slider
  *   lastTelemetry    — most recent telemetry JSON (pretty-printed)
  *   logLines         — last 20 log messages (auto-truncated)
  *
@@ -40,14 +40,14 @@ import org.json.JSONObject
 data class UiState(
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
     val deviceName: String? = null,
-    val dutyA: Int = 50,
-    val dutyB: Int = 50,
+    val dutyA: Double = 50.0,
+    val dutyB: Double = 50.0,
     // Fine mode: when on, the duty_a slider's full travel maps to a narrow
     // window [sliderMin, sliderMax] centred on dutyA for 10x resolution.
     // In coarse mode the window is the full 0..100 range.
     val fineMode: Boolean = false,
-    val sliderMin: Int = 0,
-    val sliderMax: Int = 100,
+    val sliderMin: Double = 0.0,
+    val sliderMax: Double = 100.0,
     val lastTelemetry: String = "",
     val logLines: List<String> = emptyList()
 )
@@ -91,12 +91,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         bleManager.disconnect()
     }
 
-    fun setDutyA(value: Int) {
-        _uiState.update { it.copy(dutyA = value) }
+    /** Duty is kept to one decimal place (0.1 % steps) and clamped to 0..100. */
+    private fun roundDuty(value: Double): Double =
+        (Math.round(value.coerceIn(0.0, 100.0) * 10.0) / 10.0)
+
+    fun setDutyA(value: Double) {
+        _uiState.update { it.copy(dutyA = roundDuty(value)) }
     }
 
-    fun setDutyB(value: Int) {
-        _uiState.update { it.copy(dutyB = value) }
+    fun setDutyB(value: Double) {
+        _uiState.update { it.copy(dutyB = roundDuty(value)) }
+    }
+
+    /** Step duty_a by exactly [delta] (e.g. +0.1 / -0.1) for precise light-load adjustment. */
+    fun nudgeDutyA(delta: Double) {
+        _uiState.update { state ->
+            val v = roundDuty(state.dutyA + delta)
+            // keep the fine-mode window around the new value if it would fall outside it
+            if (state.fineMode && (v < state.sliderMin || v > state.sliderMax)) {
+                state.copy(dutyA = v, sliderMin = maxOf(0.0, v - 5.0), sliderMax = minOf(100.0, v + 5.0))
+            } else {
+                state.copy(dutyA = v)
+            }
+        }
     }
 
     /**
@@ -111,11 +128,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val v = state.dutyA
                 state.copy(
                     fineMode = true,
-                    sliderMin = maxOf(0, v - 5),
-                    sliderMax = minOf(100, v + 5)
+                    sliderMin = maxOf(0.0, v - 5.0),
+                    sliderMax = minOf(100.0, v + 5.0)
                 )
             } else {
-                state.copy(fineMode = false, sliderMin = 0, sliderMax = 100)
+                state.copy(fineMode = false, sliderMin = 0.0, sliderMax = 100.0)
             }
         }
     }

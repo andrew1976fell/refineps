@@ -1,7 +1,8 @@
 /*
  * pwm.h — public API and shared types for PWM channel control
  *
- * channel_state_t holds both the protocol-facing values (duty_a/b as percent)
+ * channel_state_t holds both the protocol-facing values (duty_a/b as percent,
+ * one decimal place of resolution)
  * and the ISR-facing pre-computed LEDC counts (ledc_duty_a/b). The volatile
  * ISR fields must not be reordered — the switch_timer_cb ISR reads them
  * without holding the spinlock after the duty values are pre-computed.
@@ -16,15 +17,15 @@
 #include <stdbool.h>
 
 #define NUM_CHANNELS      3
-#define LEDC_MAX_DUTY     255    // 8-bit: (1<<8)-1
 
 typedef struct {
     int      ch;            // 1-based channel number
-    int      duty_a;        // percent 0-100 (stored value)
-    int      duty_b;        // percent 0-100 (stored value)
+    float    duty_a;        // percent 0.0-100.0 (stored value)
+    float    duty_b;        // percent 0.0-100.0 (stored value)
     int      freq_carrier;  // Hz
     int      freq_switch;   // Hz (0 = duty_a only, no switching)
-    bool     running;       // true if duty_a > 0 or duty_b > 0
+    bool     running;       // true if the output is actually on (a duty rounds to >= 1 LEDC count)
+    int      duty_bits;     // LEDC resolution in use, derived from freq_carrier (see pwm_math.h)
 
     // ISR-accessed fields — do not reorder
     volatile uint32_t ledc_duty_a;  // pre-computed LEDC counts for phase A
@@ -33,7 +34,7 @@ typedef struct {
 } channel_state_t;
 
 void             pwm_init(void);
-void             pwm_set_channel(int ch_idx, int duty_a, int duty_b,
+void             pwm_set_channel(int ch_idx, float duty_a, float duty_b,
                                  int freq_carrier, int freq_switch);
 void             pwm_off_channel(int ch_idx);
 void             pwm_all_off(void);

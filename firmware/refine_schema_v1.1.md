@@ -34,6 +34,7 @@ Related: [firmware/CLAUDE.md](CLAUDE.md) | [firmware/notes/](notes/) | [notes/ar
 ## Changelog
 - v1.0 April 2026 — initial schema, PSU phase
 - v1.1 April 2026 — added dual-pulse PWM architecture, carrier and switch frequency as control parameters, updated profile step structure, updated set command
+- v1.1 addendum Dec 2026 — `duty_a` / `duty_b` accept and report one decimal place (0.1 % steps, e.g. `12.3`). Integers still work, so existing senders are unaffected. Firmware duty resolution is now 12-bit at the 1 kHz default carrier
 
 ---
 
@@ -87,8 +88,8 @@ ESP32 silently discards any message missing this field.
   "freq_carrier":100000, "freq_switch":1000}
 ```
 - `ch`: 1, 2, or 3
-- `duty_a`: 0–100 (percent) — high phase duty cycle
-- `duty_b`: 0–100 (percent) — low phase duty cycle
+- `duty_a`: 0–100 (percent, one decimal place, e.g. 12.3) — high phase duty cycle
+- `duty_b`: 0–100 (percent, one decimal place) — low phase duty cycle
 - `freq_carrier`: Hz — carrier PWM frequency (default 100000)
 - `freq_switch`: Hz — switching frequency between phases (default 1000, 0 = duty_a only)
 
@@ -291,8 +292,8 @@ Sensors are identified by name strings. Adding a new sensor requires no schema c
 | Field | Type | Description |
 |---|---|---|
 | `label` | string | Human readable step name for UI and logging |
-| `duty_a` | 0–100 | High phase PWM duty cycle |
-| `duty_b` | 0–100 | Low phase PWM duty cycle |
+| `duty_a` | 0.0–100.0 | High phase PWM duty cycle (0.1 % resolution) |
+| `duty_b` | 0.0–100.0 | Low phase PWM duty cycle (0.1 % resolution) |
 | `freq_carrier` | Hz | Carrier frequency (default 100000) |
 | `freq_switch` | Hz | Phase switching frequency (default 1000, 0 = duty_a only) |
 | `until` | object or null | Exit condition — null means hold indefinitely |
