@@ -1,0 +1,72 @@
+// devcontainer.json — headless Android build environment for RefinePS
+//
+// Purpose: any GitHub Codespace (or local Dev Container) built from this repo
+// arrives with a working headless Android toolchain (JDK + Android SDK +
+// command-line tools) able to build the app APK via Gradle with zero manual
+// setup. Build-only: no Android Studio GUI, no emulator. APKs are downloaded
+// and sideloaded to a physical phone.
+//
+// VERSION POLICY — PINNED, DO NOT FLOAT.
+// Every version below is pinned to MATCH the project's existing build config.
+// Do not bump anything here without also updating the Gradle build files AND
+// postCreate.sh's CMDLINE_TOOLS_REV / PLATFORM / BUILD_TOOLS variables.
+//   JDK ....................... 17     (required to RUN AGP 8.x / Gradle 8.13;
+//                                       the app still targets Java 8 bytecode)
+//   Gradle wrapper ............ 8.13   (android/gradle/wrapper/gradle-wrapper.properties)
+//   Android Gradle Plugin ..... 8.13.2 (android/build.gradle.kts)
+//   Kotlin .................... 1.9.22 (android/build.gradle.kts)
+//   compileSdk / targetSdk .... 34     (android/app/build.gradle.kts)
+//   minSdk .................... 26     (android/app/build.gradle.kts)
+//   Android platform .......... android-34   (matches compileSdk)
+//   Android build-tools ....... 34.0.0       (matches compileSdk)
+//   Android cmdline-tools ..... r11.0 (installer revision 11076708 — see
+//                                       postCreate.sh; only needs to be new
+//                                       enough to know about platform 34)
+//
+// To update: edit the versions here AND in postCreate.sh to match the new
+// build config, then rebuild the container
+// (Command Palette -> "Dev Containers: Rebuild Container").
+//
+// HISTORY: this previously used the devcontainer "feature"
+// ghcr.io/devcontainers/features/android-sdk:1, which does not exist under
+// the official devcontainers org (only third-party forks exist, under other
+// namespaces) — every Codespace build failed and the container was disabled.
+// Replaced with postCreate.sh, which installs the SDK directly from Google
+// the same way Android Studio itself does, so it doesn't depend on any
+// third-party devcontainer feature.
+{
+  "name": "RefinePS Android build (headless, JDK 17)",
+
+  // Base image: Microsoft devcontainer Java image pinned to JDK 17.
+  // (":1-17-bookworm" = feature-schema major 1, JDK 17, Debian bookworm.)
+  "image": "mcr.microsoft.com/devcontainers/java:1-17-bookworm",
+
+  "containerEnv": {
+    "ANDROID_HOME": "/opt/android-sdk",
+    "ANDROID_SDK_ROOT": "/opt/android-sdk"
+  },
+
+  "remoteEnv": {
+    "PATH": "${containerEnv:PATH}:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools"
+  },
+
+  // Runs once after the container is created — see postCreate.sh for the
+  // Android SDK install steps (cmdline-tools download, licenses, pinned
+  // platform/build-tools) plus a Gradle dependency warm-up so the first
+  // real build is fast. Needs network access (reaches dl.google.com and
+  // services.gradle.org), which a real Codespace has but some restricted
+  // sandboxes do not.
+  "postCreateCommand": "bash .devcontainer/postCreate.sh",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "vscjava.vscode-java-pack",
+        "fwcd.kotlin"
+      ]
+    }
+  },
+
+  // Codespaces default user for the Java image.
+  "remoteUser": "vscode"
+}
