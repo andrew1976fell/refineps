@@ -17,7 +17,7 @@ set -euo pipefail
 
 CMDLINE_TOOLS_REV="11076708"   # Android cmdline-tools r11.0 (same revision
                                 # previously pinned for the broken feature)
-ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
+ANDROID_HOME="${ANDROID_HOME:-/home/vscode/android-sdk}"
 PLATFORM="platforms;android-34"
 BUILD_TOOLS="build-tools;34.0.0"
 
